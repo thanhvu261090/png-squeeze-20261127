@@ -13,3 +13,38 @@ runs such as fully transparent rows aligned for the LZ77 matcher), and keeps
 the smallest zlib level-9 stream among several strategies. Deterministic:
 two runs write byte-identical outputs, and the whole set of 8 finishes in
 about 17 seconds on one CPU, well inside the 60-second budget.
+
+## How it works
+
+- **Decode:** the input PNG is parsed chunk by chunk, its IDAT stream is
+  inflated, and the rows are unfiltered back to RGBA. Every pixel is preserved
+  exactly, including the colour of fully transparent pixels.
+- **Colour-type reduction:** the image is scanned once. Greyscale images with
+  opaque alpha become colour type 0; images with at most 256 distinct RGBA
+  colours become a palette (type 3, with tRNS when alpha varies); greyscale
+  images with varying alpha become type 4; opaque colour images become RGB
+  (type 2); the rest stay RGBA (type 6). Palette entries are sorted by
+  luminance so similar colours get nearby indices and filter well.
+- **Filtering:** for every image the program builds several filtered streams
+  — per-row minimum signed-sum, per-row minimum estimated entropy, and fixed
+  Paeth, Sub, Up, Average and None passes — and compresses each at zlib
+  level 9 under the default, filtered and Huffman-only strategies, keeping
+  the smallest result. The fixed passes matter most on flat and transparent
+  captures, where per-row choices break the long repeated runs the deflater
+  matches across rows.
+- **Output:** only the chunks the checker reads (IHDR, PLTE, tRNS, IDAT,
+  IEND), each with a correct CRC-32, bit depth 8, no interlacing.
+
+## Local grading
+
+On the kit's practice set the entry scores **699,096** (house baseline
+fixed-paeth 1.0.0: 420,399), all 8 instances answered, byte-identical
+outputs across two runs:
+
+```
+node cli/makefun.mjs grade-local --kit . --bot <this repo> --driver process
+```
+
+The program reads `/input/<id>/image.png` and writes
+`/output/<id>/image.png` (or `MAKEFUN_INPUT_DIR` / `MAKEFUN_OUTPUT_DIR`
+when set), creating each output directory itself.
